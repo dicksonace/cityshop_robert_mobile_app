@@ -392,9 +392,11 @@ class _WithdrawalStatusScreenState extends State<WithdrawalStatusScreen> {
 
   Widget _row(String label, String value, {Color? valueColor, bool bold = false}) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(child: Text(label, style: const TextStyle(color: Color(0xFF4B5563), fontSize: 14))),
-        Flexible(
+        Text(label, style: const TextStyle(color: Color(0xFF4B5563), fontSize: 14)),
+        const SizedBox(width: 12),
+        Expanded(
           child: Text(
             value,
             textAlign: TextAlign.right,
@@ -402,6 +404,7 @@ class _WithdrawalStatusScreenState extends State<WithdrawalStatusScreen> {
               color: valueColor ?? const Color(0xFF1F2937),
               fontSize: 14,
               fontWeight: bold ? FontWeight.w900 : FontWeight.w600,
+              height: 1.25,
             ),
           ),
         ),
