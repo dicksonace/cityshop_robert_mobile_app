@@ -3134,11 +3134,13 @@ class AppStore extends ChangeNotifier {
     required String method,
     bool gsm = false,
     String gateway = 'flutterwave',
+    String walletCurrency = 'GHS',
   }) async {
     final res = await _api.post('/wallet/$gateway/initialize', data: {
       'amount': amount,
       'method': method,
       if (gsm) 'gsm': true,
+      if (walletCurrency.toUpperCase() != 'GHS') 'wallet_currency': walletCurrency.toUpperCase(),
     });
     return Map<String, dynamic>.from(res.data as Map);
   }

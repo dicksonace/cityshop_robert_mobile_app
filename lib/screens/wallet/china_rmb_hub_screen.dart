@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/api_client.dart';
 import '../../store/app_store.dart';
@@ -128,6 +129,7 @@ class _ChinaRmbHubScreenState extends State<ChinaRmbHubScreen> {
   bool get buyOpen => _configOpen(buyConfig);
   bool get sellLive => _configLive(sellConfig);
   bool get sellOpen => _configOpen(sellConfig);
+  bool get rmbJunipayTopupEnabled => buyConfig['rmb_junipay_topup_enabled'] == true;
 
   Map<String, dynamic>? get buyReadiness =>
       buyConfig['readiness'] is Map ? Map<String, dynamic>.from(buyConfig['readiness'] as Map) : null;
@@ -165,6 +167,78 @@ class _ChinaRmbHubScreenState extends State<ChinaRmbHubScreen> {
     if (!buyLive) return 'Buy RMB paused';
     if (buyRate == null) return 'Rate not published';
     return 'Buy RMB unavailable';
+  }
+
+  Future<void> _addRmbViaJunipay() async {
+    final amountCtrl = TextEditingController();
+    final confirmed = await showAppSheet<double>(
+      context: context,
+      builder: (ctx) {
+        return SheetShell(
+          action: FilledButton(
+            onPressed: () {
+              final amount = double.tryParse(amountCtrl.text.trim());
+              if (amount == null || amount < 5) return;
+              Navigator.pop(ctx, amount);
+            },
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEA580C)),
+            child: const Text('Continue to Junipay', style: TextStyle(fontWeight: FontWeight.w800)),
+          ),
+          children: [
+            const Text('Add money · RMB wallet', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 20)),
+            const SizedBox(height: 8),
+            const Text(
+              'Pay with Mobile Money (Junipay only). Same payment details page as CityUnlock. No RMB withdrawal.',
+              style: TextStyle(color: AppColors.textSecondary, height: 1.4),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: amountCtrl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Amount to pay (GH₵)',
+                hintText: 'Min 5',
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    amountCtrl.dispose();
+    if (!mounted || confirmed == null) return;
+
+    try {
+      final started = await context.read<AppStore>().initializeWalletFlutterwave(
+            amount: confirmed,
+            method: 'momo',
+            gateway: 'junipay',
+            walletCurrency: 'RMB',
+          );
+      final url = '${started['authorization_url'] ?? ''}';
+      if (url.isEmpty) throw ApiException('Could not open Junipay payment details.');
+      final uri = Uri.parse(url);
+      if (!await launchUrl(uri, mode: LaunchMode.externalApplication) && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not open payment page.')));
+        return;
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            started['rmb_credit'] != null
+                ? 'Approve MoMo on your phone. About ¥${(started['rmb_credit'] as num).toStringAsFixed(2)} will credit after payment.'
+                : 'Approve MoMo on your phone. Pull to refresh after payment.',
+          ),
+        ),
+      );
+      await _load(silent: true);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
   }
 
   Future<void> _openRequest(String path) async {
@@ -310,6 +384,45 @@ class _ChinaRmbHubScreenState extends State<ChinaRmbHubScreen> {
                       padding: const EdgeInsets.only(bottom: 12),
                       child: Text(error!, style: const TextStyle(color: Colors.red)),
                     ),
+                  if (rmbJunipayTopupEnabled) ...[
+                    Builder(
+                      builder: (context) {
+                        final rmb = context.watch<AppStore>().wallet?.rmbBalance ?? 0;
+                        return Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF7ED),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: const Color(0xFFFDBA74)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('RMB WALLET', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFFC2410C), letterSpacing: 0.6)),
+                              const SizedBox(height: 6),
+                              Text('¥${rmb.toStringAsFixed(2)}', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
+                              const SizedBox(height: 4),
+                              const Text(
+                                'Add money with Junipay MoMo · payment details on the next screen',
+                                style: TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.35),
+                              ),
+                              const SizedBox(height: 12),
+                              SizedBox(
+                                width: double.infinity,
+                                child: FilledButton(
+                                  onPressed: _addRmbViaJunipay,
+                                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEA580C)),
+                                  child: const Text('Add money (Junipay)', style: TextStyle(fontWeight: FontWeight.w900)),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
